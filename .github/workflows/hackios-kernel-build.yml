@@ -74,7 +74,19 @@ jobs:
           THEOS: ${{ runner.temp }}/theos
           SKIP: "images boot"
         run: |
+          set +e
           common/build.sh instantnoodle
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            for log in xnu-deps/exporthdrs.log xnu-deps/mig-build.log xnu-deps/tcsh-build.log out/kernel-build.log; do
+              if [ -f "$log" ]; then
+                echo "========== $log (last 240 lines) =========="
+                tail -n 240 "$log"
+              fi
+            done
+          fi
+          exit "$rc"
 
       - name: Verify and hash build outputs
         working-directory: ${{ runner.temp }}/hackios-instantnoodle
