@@ -37,9 +37,12 @@ jobs:
           set -euo pipefail
           export THEOS="$RUNNER_TEMP/theos"
 
-          # Pin the Theos installer source without running its distro package installer.
-          git clone --filter=blob:none --depth 1 https://github.com/theos/theos.git "$THEOS"
-          git -C "$THEOS" checkout --detach 8167f59de02fd32cf45b16bfcb1330dfa5c9974c
+          # Fetch the exact Theos repository commit (not the moving branch head).
+          git init -q "$THEOS"
+          git -C "$THEOS" remote add origin https://github.com/theos/theos.git
+          git -C "$THEOS" fetch -q --depth 1 origin 8167f59de02fd32cf45b16bfcb1330dfa5c9974c
+          git -C "$THEOS" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$THEOS" rev-parse HEAD)" = "8167f59de02fd32cf45b16bfcb1330dfa5c9974c"
 
           # This is the same Linux x86_64 toolchain URL used by Theos' official installer.
           mkdir -p "$THEOS/toolchain"
@@ -49,10 +52,14 @@ jobs:
           tar -xJf "$RUNNER_TEMP/iOSToolchain-x86_64.tar.xz" -C "$THEOS/toolchain"
 
           # Get only the SDK required by this XNU release; pin the SDK repository commit.
-          git clone --depth 1 --filter=blob:none --no-checkout --sparse \
-            https://github.com/theos/sdks.git "$RUNNER_TEMP/theos-sdks"
-          git -C "$RUNNER_TEMP/theos-sdks" checkout --detach 0222fd5413cf4b9af096f37b4621afa2688572f7
-          git -C "$RUNNER_TEMP/theos-sdks" sparse-checkout set iPhoneOS16.5.sdk
+          git init -q "$RUNNER_TEMP/theos-sdks"
+          git -C "$RUNNER_TEMP/theos-sdks" remote add origin https://github.com/theos/sdks.git
+          git -C "$RUNNER_TEMP/theos-sdks" config core.sparseCheckout true
+          mkdir -p "$RUNNER_TEMP/theos-sdks/.git/info"
+          printf 'iPhoneOS16.5.sdk/\\n' > "$RUNNER_TEMP/theos-sdks/.git/info/sparse-checkout"
+          git -C "$RUNNER_TEMP/theos-sdks" fetch -q --depth 1 origin 0222fd5413cf4b9af096f37b4621afa2688572f7
+          git -C "$RUNNER_TEMP/theos-sdks" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/theos-sdks" rev-parse HEAD)" = "0222fd5413cf4b9af096f37b4621afa2688572f7"
           mkdir -p "$THEOS/sdks"
           cp -a "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/"
 
