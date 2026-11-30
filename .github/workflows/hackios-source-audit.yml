@@ -2,6 +2,9 @@ name: HackiOS source assembly audit
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - work/hackios-ios165-instantnoodle
 
 permissions:
   contents: read
