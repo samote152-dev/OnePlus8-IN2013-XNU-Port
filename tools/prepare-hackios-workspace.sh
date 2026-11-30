@@ -159,11 +159,13 @@ python3 - "$DEST/common/build.sh" <<'PY'
 from pathlib import Path
 import sys
 
+import re
+
 text = Path(sys.argv[1]).read_text()
-stage1 = text.find("xnu-deps/setup.sh --stage1")
-apply = text.find("xnu/apply.sh")
-stage2 = text.find("xnu-deps/setup.sh --stage2")
-if min(stage1, apply, stage2) < 0 or not stage1 < apply < stage2:
+stage1 = re.search(r"^\\s*xnu-deps/setup\\.sh --stage1\\b", text, re.M)
+apply = re.search(r"^\\s*\\[ -d xnu-src \\] \\|\\| xnu/apply\\.sh", text, re.M)
+stage2 = re.search(r"^\\s*xnu-deps/setup\\.sh --stage2\\b", text, re.M)
+if not stage1 or not apply or not stage2 or not stage1.start() < apply.start() < stage2.start():
     raise SystemExit("XNU build bootstrap order is not stage1 -> apply -> stage2")
 PY
 
