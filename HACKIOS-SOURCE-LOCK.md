@@ -48,6 +48,15 @@ The preparation script in this branch keeps the OnePlus fork's device/kernel fil
 
 The official `sysimage/unpack.sh` expects the owner to supply the matching iOS 16.5 20F66 IPSW; it does not download Apple's image. Do not commit the IPSW, extracted iOS files, phone firmware, device-specific identifiers, or backups to Git.
 
+### Linux build toolchain for the source build workflow
+
+- Theos source commit: `8167f59de02fd32cf45b16bfcb1330dfa5c9974c`
+- Linux x86_64 iOS toolchain archive: `iOSToolchain-x86_64.tar.xz`, release tag `test-210562a` from `L1ghtmann/llvm-project`
+- Theos SDK repository commit: `0222fd5413cf4b9af096f37b4621afa2688572f7`
+- SDK selected: `iPhoneOS16.5.sdk`
+
+The automated build installs these components directly. It intentionally bypasses Theos' distro package installer because the GitHub Actions Ubuntu 26.04 image no longer offers the package name `libxml2` expected by that installer; `libxml2-dev` is already provided by the runner.
+
 ## Validation order
 
 1. Assemble the two pinned source revisions in a fresh temporary workspace.
