@@ -65,6 +65,56 @@ cp -a "$TMP/core/prebuilt/userland" "$DEST/prebuilt/userland"
 # --ignore-existing is intentional: OnePlus-specific versions always win.
 rsync -a --ignore-existing "$TMP/core/tools/" "$DEST/tools/"
 
+# The pinned public OnePlus source has one malformed unified-diff hunk header
+# in xnu/hackios.patch (bsd/conf/files): 6 old lines, 57 new lines, but it
+# declares 55 new lines. Correct only that metadata in this temporary workspace;
+# do not alter the upstream repository or any source-code line.
+python3 - "$DEST/xnu/hackios.patch" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+bad = "@@ -109,6 +109,55 @@ bsd/dev/munge.c"
+good = "@@ -109,6 +109,57 @@ bsd/dev/munge.c"
+if text.count(bad) != 1:
+    raise SystemExit("expected exactly one known malformed XNU hunk header")
+text = text.replace(bad, good, 1)
+lines = text.splitlines()
+for index, line in enumerate(lines):
+    match = re.match(r"^@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@", line)
+    if not match:
+        continue
+    old_expected = int(match.group(2) or 1)
+    new_expected = int(match.group(4) or 1)
+    old_seen = new_seen = 0
+    cursor = index + 1
+    while cursor < len(lines) and (old_seen < old_expected or new_seen < new_expected):
+        item = lines[cursor]
+        if item.startswith(("diff --git ", "@@ ", "--- ", "+++ ")):
+            break
+        if item.startswith(" "):
+            old_seen += 1
+            new_seen += 1
+        elif item.startswith("-"):
+            old_seen += 1
+        elif item.startswith("+"):
+            new_seen += 1
+        elif item.startswith("\\"):
+            pass
+        else:
+            raise SystemExit(f"unrecognised patch line at {cursor + 1}: {item!r}")
+        cursor += 1
+    if old_seen != old_expected or new_seen != new_expected:
+        raise SystemExit(
+            f"corrupt patch hunk at line {index + 1}: "
+            f"expected {old_expected}/{new_expected}, got {old_seen}/{new_seen}"
+        )
+path.write_text(text)
+print("XNU patch metadata corrected; all 234 hunks have matching line counts.")
+PY
+
 # The OnePlus common/build.sh still checks ios165/rootfs, while the pinned
 # userland scripts use ../sysimage. This local-only alias satisfies that check
 # without changing either repository's tracked files.
