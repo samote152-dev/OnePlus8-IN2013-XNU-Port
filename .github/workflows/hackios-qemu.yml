@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y \
-            7zip build-essential git curl python3 \
+            7zip build-essential git curl python3 libssl-dev \
             qemu-system-arm qemu-efi-aarch64 \
             lz4 xz-utils perl
           if ! command -v 7z >/dev/null 2>&1; then
@@ -119,13 +119,26 @@ jobs:
 
           echo "HACKIOS_DEVICE_DIR=$DEVICE_DIR" >> "$GITHUB_ENV"
 
-      - name: Validate copied scripts and APFS host code
+      - name: Validate scripts and APFS host code
         working-directory: ${{ env.HACKIOS_DEVICE_DIR }}
         run: |
           set -euo pipefail
           bash -n common/build.sh common/run.sh qemu/run-ios.sh qemu/run.sh sysimage/fetch.sh
-          python3 -m py_compile \
-            userland/build.sh 2>/dev/null || true
+          find userland sysimage tools/apfs -type f -name '*.py' -print0 | \
+            xargs -0 -r -n 1 python3 -m py_compile
+
+          # The legacy APFS self-test omitted its host crypto and LZBITMAP link inputs.
+          # Correct only this temporary CI checkout; source repositories remain untouched.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("tools/apfs/run-tests.sh")
+          source = path.read_text()
+          old = '"$TMP/test_fetch" "$HERE/test_fetch.c" "$TMP/deflate.o" -lz -pthread'
+          new = '"$TMP/test_fetch" "$HERE/test_fetch.c" "$TMP/deflate.o" "$HDR_DIR/libzbitmap/libzbitmap.c" -lz -lcrypto -pthread'
+          if old not in source:
+              raise SystemExit("Could not locate the APFS host-test link line to correct")
+          path.write_text(source.replace(old, new, 1))
+          PY
           bash tools/apfs/run-tests.sh | tee "$GITHUB_WORKSPACE/apfs-host-tests.log"
 
       - name: Fetch official iOS 16.5 system components
@@ -188,7 +201,7 @@ jobs:
         run: |
           set -euo pipefail
           # The first candidate deliberately omits phone-vendor firmware and Mesa/GPU.
-          # This lets us validate the UEFI/loader payload without publishing or flashing
+          # This validates the UEFI/loader payload without publishing or flashing
           # any vendor binaries. It is not yet the final hardware feature configuration.
           PREBUILT=1 OSLOG=all common/build.sh instantnoodle GL= 2>&1 | tee "$GITHUB_WORKSPACE/build-instantnoodle.log"
           test -s out/instantnoodle-boot.img
