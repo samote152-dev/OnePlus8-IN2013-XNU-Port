@@ -41,7 +41,9 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y \
-            7zip build-essential git curl python3 libssl-dev \
+            7zip build-essential git curl python3 python3-venv python3-pip \
+            libssl-dev uuid-dev nasm acpica-tools mono-runtime \
+            gcc-aarch64-linux-gnu clang llvm lld gettext \
             qemu-system-arm qemu-efi-aarch64 \
             lz4 xz-utils perl
           if ! command -v 7z >/dev/null 2>&1; then
@@ -195,14 +197,47 @@ jobs:
           fi
           echo "qemu_springboard_marker=PASS" | tee -a "$GITHUB_WORKSPACE/build-summary.txt"
 
+      - name: Build the native OnePlus 8 Mu-Silicium UEFI
+        working-directory: ${{ env.HACKIOS_DEVICE_DIR }}
+        timeout-minutes: 35
+        run: |
+          set -euo pipefail
+          # Build the actual instantnoodle firmware from the pinned Mu-Silicium
+          # base and this device's OnePlus 8 platform package. Never use redwood's
+          # 2 MiB prebuilt UEFI for the OnePlus 8 (which requires 3 MiB).
+          bash uefi/apply.sh 2>&1 | tee "$GITHUB_WORKSPACE/uefi-apply.log"
+          python3 -m venv .uefi-venv
+          . .uefi-venv/bin/activate
+          python -m pip install --upgrade pip
+          python -m pip install -r Mu-Silicium/pip-requirements.txt
+          cd Mu-Silicium
+          python3 build_uefi.py -d instantnoodle -r RELEASE 2>&1 | tee "$GITHUB_WORKSPACE/uefi-build.log"
+          cd ..
+          FD="Mu-Silicium/Build/instantnoodlePkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd"
+          DTB="Mu-Silicium/Resources/DTBs/instantnoodle.dtb"
+          test -s "$FD"
+          test -s "$DTB"
+          FD_BYTES="$(stat -c %s "$FD")"
+          test "$FD_BYTES" -eq 3145728 || {
+            echo "Wrong instantnoodle UEFI size: $FD_BYTES (expected 3145728)" >&2
+            exit 1
+          }
+          DTB_MAGIC="$(od -An -tx1 -N4 "$DTB" | tr -d ' \n')"
+          test "$DTB_MAGIC" = "d00dfeed" || {
+            echo "Invalid OnePlus 8 DTB magic: $DTB_MAGIC" >&2
+            exit 1
+          }
+          sha256sum "$FD" "$DTB" | tee "$GITHUB_WORKSPACE/uefi-checksums.txt"
+          echo "oneplus8_uefi=BUILT_AND_SIZE_VALIDATED" | tee -a "$GITHUB_WORKSPACE/build-summary.txt"
+
       - name: Build the OnePlus 8 RAM-boot image (no flash)
         working-directory: ${{ env.HACKIOS_DEVICE_DIR }}
         timeout-minutes: 15
         run: |
           set -euo pipefail
           # The first candidate deliberately omits phone-vendor firmware and Mesa/GPU.
-          # This validates the UEFI/loader payload without publishing or flashing
-          # any vendor binaries. It is not yet the final hardware feature configuration.
+          # The native instantnoodle UEFI and its matching 3 MiB BootShim are built
+          # in the previous step. This creates a RAM-boot image only; nothing is flashed.
           PREBUILT=1 OSLOG=all common/build.sh instantnoodle GL= 2>&1 | tee "$GITHUB_WORKSPACE/build-instantnoodle.log"
           test -s out/instantnoodle-boot.img
           file out/instantnoodle-boot.img | tee "$GITHUB_WORKSPACE/phone-boot-image-type.txt"
@@ -223,6 +258,9 @@ jobs:
             build-qemu.log
             qemu-session.log
             build-instantnoodle.log
+            uefi-apply.log
+            uefi-build.log
+            uefi-checksums.txt
             build-summary.txt
             phone-boot-image-type.txt
             phone-boot-image.sha256
