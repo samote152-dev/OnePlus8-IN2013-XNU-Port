@@ -30,26 +30,35 @@ jobs:
         run: |
           bash tools/prepare-hackios-workspace.sh "$RUNNER_TEMP/hackios-instantnoodle"
 
-      - name: Install Theos and the exact iOS 16.5 SDK
+      - name: Install pinned Theos toolchain and the exact iOS 16.5 SDK
         env:
           THEOS: ${{ runner.temp }}/theos
-          CI: "1"
         run: |
+          set -euo pipefail
           export THEOS="$RUNNER_TEMP/theos"
-          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
 
-          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk/usr/include" ]; then
-            git clone --depth 1 --filter=blob:none --no-checkout --sparse \
-              https://github.com/theos/sdks.git "$RUNNER_TEMP/theos-sdks"
-            git -C "$RUNNER_TEMP/theos-sdks" sparse-checkout set iPhoneOS16.5.sdk
-            mkdir -p "$THEOS/sdks"
-            cp -a "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/"
-          fi
+          # Pin the Theos installer source without running its distro package installer.
+          git clone --filter=blob:none --depth 1 https://github.com/theos/theos.git "$THEOS"
+          git -C "$THEOS" checkout --detach 8167f59de02fd32cf45b16bfcb1330dfa5c9974c
+
+          # This is the same Linux x86_64 toolchain URL used by Theos' official installer.
+          mkdir -p "$THEOS/toolchain"
+          curl -fL --retry 3 \
+            https://github.com/L1ghtmann/llvm-project/releases/download/test-210562a/iOSToolchain-x86_64.tar.xz \
+            -o "$RUNNER_TEMP/iOSToolchain-x86_64.tar.xz"
+          tar -xJf "$RUNNER_TEMP/iOSToolchain-x86_64.tar.xz" -C "$THEOS/toolchain"
+
+          # Get only the SDK required by this XNU release; pin the SDK repository commit.
+          git clone --depth 1 --filter=blob:none --no-checkout --sparse \
+            https://github.com/theos/sdks.git "$RUNNER_TEMP/theos-sdks"
+          git -C "$RUNNER_TEMP/theos-sdks" checkout --detach 0222fd5413cf4b9af096f37b4621afa2688572f7
+          git -C "$RUNNER_TEMP/theos-sdks" sparse-checkout set iPhoneOS16.5.sdk
+          mkdir -p "$THEOS/sdks"
+          cp -a "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/"
 
           test -x "$THEOS/toolchain/linux/iphone/bin/ld"
+          test -x "$THEOS/toolchain/linux/iphone/bin/clang"
           test -d "$THEOS/sdks/iPhoneOS16.5.sdk/usr/include"
-          command -v clang
-          command -v lld-link
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
 
       - name: Build XNU and EFI loader from source
