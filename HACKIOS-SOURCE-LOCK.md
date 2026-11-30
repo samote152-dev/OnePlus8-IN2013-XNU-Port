@@ -1,0 +1,66 @@
+# HackiOS source lock — OnePlus 8 IN2013 / iOS 16.5
+
+**Status: source-audit staging only. No build or device test has been run from this branch yet.**
+
+This branch is deliberately separate from `main` and `integration/unixnu-kebab-reference`. It does not replace either branch and does not contain a flash/install operation.
+
+## Target
+
+- Phone: OnePlus 8, model IN2013
+- Board codename: `instantnoodle` (not `instantnoodlep`, which is the Pro)
+- SoC: Qualcomm SM8250 / Snapdragon 865
+- iOS user space: 16.5, build 20F66
+- Kernel family: XNU 8796.121.2 / Darwin 22.5.0
+
+The upstream OnePlus 8 device note is titled IN2010. Before any hardware test, confirm the exact IN2013 live device tree and board facts against this phone; do not assume that every regional SKU or partition map is interchangeable.
+
+## Pinned public source revisions
+
+### OnePlus 8 device implementation
+
+Repository: [dekefake/hackios-op8pro](https://github.com/dekefake/hackios-op8pro)
+
+- Branch: `instantnoodlep`
+- Pinned commit: `37f3812923fa29e1fe470f15a6abc0fe1bfdbc03`
+- Use: OnePlus 8 / `instantnoodle` device profile, UEFI/loader platform, XNU board drivers and OnePlus-specific documentation.
+- Do not use the `instantnoodlep` Pro hardware profile for this IN2013 device.
+
+### iOS 16.5 userland and image tooling
+
+Repository: [oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel)
+
+- Branch: `main`
+- Pinned commit: `63fc2b4633bac3af8e57dadab9f5a8d4cb940438`
+- Use: `userland/`, `sysimage/`, `prebuilt/userland/`, and missing userland build tools.
+- This revision identifies XNU `8796.121.2`, uses the iPhoneOS 16.5 SDK and selects the iOS 16.5 / 20F66 iPhone X image layout.
+- Do **not** use the repository's `common` branch for this project: that branch has moved to Darwin 26/27 and is a different target.
+
+## Why the source assembly is needed
+
+The OnePlus 8 fork's `common/setup.sh` defaults to `oosexgang/hackios-xnu-userland`. That repository is now only a “Moved” pointer and no longer provides the source tree. The fork's userland files are therefore not present in its checked-out tree.
+
+The official HakiOS `main` revision above contains the full iOS 16.5 `userland/` and `sysimage/` trees. Its layout differs slightly from the OnePlus fork's helper scripts:
+
+- HakiOS `userland/build.sh` reads its extracted Apple files from `../sysimage`.
+- The OnePlus fork's `common/build.sh` checks for `ios165/rootfs`.
+
+The preparation script in this branch keeps the OnePlus fork's device/kernel files, imports only the missing userland/image/tooling paths from the pinned HakiOS revision, and creates a **local, untracked** `ios165 -> sysimage` compatibility link. It does not overwrite existing OnePlus-specific files. It does not merge the two XNU trees.
+
+The official `sysimage/unpack.sh` expects the owner to supply the matching iOS 16.5 20F66 IPSW; it does not download Apple's image. Do not commit the IPSW, extracted iOS files, phone firmware, device-specific identifiers, or backups to Git.
+
+## Validation order
+
+1. Assemble the two pinned source revisions in a fresh temporary workspace.
+2. Run static checks on the imported scripts and verify the device profile / XNU / iOS build identities.
+3. Build the kernel and loader.
+4. Supply the matching 20F66 IPSW locally, unpack it, and build the APFS images.
+5. Run the full iOS userland in QEMU and inspect its logs/artifacts.
+6. Only after all of that succeeds, consider one RAM-only test on the IN2013.
+
+A RAM-only test must use the documented `fastboot boot` / `xl` path. Do not run `common/hackios install`, `common/flash/install-xl.sh`, `fastboot flash userdata`, or any other persistent install/write command. No phone partition is to be written as part of this plan.
+
+## Current limits
+
+- The exact public OnePlus 8 kernel/device source and a complete public iOS 16.5 userland source are available, but their source trees have not yet been assembled and built together.
+- The later OnePlus fork documentation lists some newer userland features whose corresponding public userland revision is not yet verified. The first acceptance goal is a reproducible iOS 16.5 boot to SpringBoard, not every optional feature in that later status table.
+- No GitHub Actions build, QEMU boot, or phone boot has been performed from this staging branch yet.
