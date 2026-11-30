@@ -35,6 +35,12 @@ Repository: [oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xn
 - This revision identifies XNU `8796.121.2`, uses the iPhoneOS 16.5 SDK and selects the iOS 16.5 / 20F66 iPhone X image layout.
 - Do **not** use the repository's `common` branch for this project: that branch has moved to Darwin 26/27 and is a different target.
 
+### Upstream XNU patch metadata correction
+
+The pinned OnePlus fork revision contains one malformed hunk header in `xnu/hackios.patch`, in the `bsd/conf/files` change: the hunk body has 6 old lines and 57 new lines, while the header declares 55 new lines. GNU `git apply` rejects the patch as corrupt at that hunk.
+
+The workspace preparation script changes only the temporary copy's hunk count from `+55` to `+57`, then verifies that every hunk in the patch has matching old/new line counts. No source-code line is changed, and the upstream public repository remains untouched.
+
 ## Why the source assembly is needed
 
 The OnePlus 8 fork's `common/setup.sh` defaults to `oosexgang/hackios-xnu-userland`. That repository is now only a “Moved” pointer and no longer provides the source tree. The fork's userland files are therefore not present in its checked-out tree.
