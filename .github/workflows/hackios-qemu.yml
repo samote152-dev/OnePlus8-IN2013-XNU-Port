@@ -205,6 +205,20 @@ jobs:
           # Build the actual instantnoodle firmware from the pinned Mu-Silicium
           # base and this device's OnePlus 8 platform package. Never use redwood's
           # 2 MiB prebuilt UEFI for the OnePlus 8 (which requires 3 MiB).
+          # The pinned Mu-Silicium base stores these two files with CRLF;
+          # normalize them before applying HackiOS's LF patch to avoid a false
+          # context mismatch. This edits only the ephemeral CI checkout.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("uefi/apply.sh")
+          s = p.read_text()
+          needle = 'git -C $MU apply --whitespace=nowarn "$PWD/mu-silicium.patch"'
+          replacement = """sed -i 's/\\r$//' "$MU/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c" "$MU/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf"
+          git -C $MU apply --whitespace=nowarn "$PWD/mu-silicium.patch""""
+          if needle not in s:
+              raise SystemExit("Expected Mu-Silicium patch command not found")
+          p.write_text(s.replace(needle, replacement))
+          PY
           bash uefi/apply.sh 2>&1 | tee "$GITHUB_WORKSPACE/uefi-apply.log"
           python3 -m venv .uefi-venv
           . .uefi-venv/bin/activate
