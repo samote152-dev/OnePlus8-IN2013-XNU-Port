@@ -1,0 +1,85 @@
+name: HackiOS kernel and loader build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - work/hackios-ios165-instantnoodle
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build XNU 8796.121.2 and the OnePlus 8 loader
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out staging branch
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            autoconf automake bison build-essential clang curl fakeroot \
+            flex git libtinfo6 libxml2-dev lld m4 make perl python3 rsync \
+            tar unzip xz-utils zip
+
+      - name: Assemble pinned OnePlus and iOS 16.5 sources
+        run: |
+          bash tools/prepare-hackios-workspace.sh "$RUNNER_TEMP/hackios-instantnoodle"
+
+      - name: Install Theos and the exact iOS 16.5 SDK
+        env:
+          THEOS: ${{ runner.temp }}/theos
+          CI: "1"
+        run: |
+          export THEOS="$RUNNER_TEMP/theos"
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
+
+          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk/usr/include" ]; then
+            git clone --depth 1 --filter=blob:none --no-checkout --sparse \
+              https://github.com/theos/sdks.git "$RUNNER_TEMP/theos-sdks"
+            git -C "$RUNNER_TEMP/theos-sdks" sparse-checkout set iPhoneOS16.5.sdk
+            mkdir -p "$THEOS/sdks"
+            cp -a "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/"
+          fi
+
+          test -x "$THEOS/toolchain/linux/iphone/bin/ld"
+          test -d "$THEOS/sdks/iPhoneOS16.5.sdk/usr/include"
+          command -v clang
+          command -v lld-link
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+
+      - name: Build XNU and EFI loader from source
+        working-directory: ${{ runner.temp }}/hackios-instantnoodle
+        env:
+          THEOS: ${{ runner.temp }}/theos
+          SKIP: "images boot"
+        run: |
+          common/build.sh instantnoodle
+
+      - name: Verify and hash build outputs
+        working-directory: ${{ runner.temp }}/hackios-instantnoodle
+        run: |
+          set -euo pipefail
+          KERNEL="xnu-src/xnu-8796.121.2/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837"
+          test -s "$KERNEL"
+          test -s xnuloader/loader.efi
+          file "$KERNEL" | tee kernel-file.txt
+          file xnuloader/loader.efi | tee loader-file.txt
+          shasum -a 256 "$KERNEL" xnuloader/loader.efi | tee SHA256SUMS
+          mkdir -p "$RUNNER_TEMP/hackios-build-artifacts"
+          cp "$KERNEL" "$RUNNER_TEMP/hackios-build-artifacts/"
+          cp xnuloader/loader.efi "$RUNNER_TEMP/hackios-build-artifacts/"
+          cp kernel-file.txt loader-file.txt SHA256SUMS "$RUNNER_TEMP/hackios-build-artifacts/"
+          cp out/kernel-build.log "$RUNNER_TEMP/hackios-build-artifacts/" || true
+
+      - name: Upload kernel and loader artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hackios-instantnoodle-kernel-loader
+          path: ${{ runner.temp }}/hackios-build-artifacts/
+          if-no-files-found: error
+          retention-days: 14
