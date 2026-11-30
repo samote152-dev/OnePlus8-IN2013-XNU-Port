@@ -83,7 +83,7 @@ if text.count(bad) != 1:
 text = text.replace(bad, good, 1)
 lines = text.splitlines()
 for index, line in enumerate(lines):
-    match = re.match(r"^@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@", line)
+    match = re.match(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line)
     if not match:
         continue
     old_expected = int(match.group(2) or 1)
