@@ -56,7 +56,7 @@ jobs:
           git -C "$RUNNER_TEMP/theos-sdks" remote add origin https://github.com/theos/sdks.git
           git -C "$RUNNER_TEMP/theos-sdks" config core.sparseCheckout true
           mkdir -p "$RUNNER_TEMP/theos-sdks/.git/info"
-          printf 'iPhoneOS16.5.sdk/\\n' > "$RUNNER_TEMP/theos-sdks/.git/info/sparse-checkout"
+          printf '%s\n' 'iPhoneOS16.5.sdk/' > "$RUNNER_TEMP/theos-sdks/.git/info/sparse-checkout"
           git -C "$RUNNER_TEMP/theos-sdks" fetch -q --depth 1 origin 0222fd5413cf4b9af096f37b4621afa2688572f7
           git -C "$RUNNER_TEMP/theos-sdks" checkout -q --detach FETCH_HEAD
           test "$(git -C "$RUNNER_TEMP/theos-sdks" rev-parse HEAD)" = "0222fd5413cf4b9af096f37b4621afa2688572f7"
