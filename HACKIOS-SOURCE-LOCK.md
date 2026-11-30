@@ -41,6 +41,16 @@ The pinned OnePlus fork revision contains one malformed hunk header in `xnu/hack
 
 The workspace preparation script changes only the temporary copy's hunk count from `+55` to `+57`, then verifies that every hunk in the patch has matching old/new line counts. No source-code line is changed, and the upstream public repository remains untouched.
 
+### Clean-build bootstrap order correction
+
+The upstream OnePlus `common/build.sh` originally called `xnu/apply.sh` before `xnu-deps/setup.sh`. On a clean runner, `xnu/apply.sh` calls `xnu/hfs-stage.sh`, which needs `TargetConditionals.h` from the SDK overlay that only dependency stage 1 creates. The local workspace preparation script now orders these operations as:
+
+1. `xnu-deps/setup.sh --stage1` (creates the iOS 16.5 XNU SDK overlay and host tools)
+2. `xnu/apply.sh` (applies XNU and stages HFS+)
+3. `xnu-deps/setup.sh --stage2` (exports XNU headers and builds the kernel support libraries)
+
+This changes only the assembled temporary workspace's `common/build.sh`; the upstream source repository remains untouched.
+
 ## Why the source assembly is needed
 
 The OnePlus 8 fork's `common/setup.sh` defaults to `oosexgang/hackios-xnu-userland`. That repository is now only a “Moved” pointer and no longer provides the source tree. The fork's userland files are therefore not present in its checked-out tree.
