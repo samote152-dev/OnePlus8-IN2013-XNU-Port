@@ -213,7 +213,7 @@ jobs:
           p = Path("uefi/apply.sh")
           s = p.read_text()
           needle = 'git -C $MU apply --whitespace=nowarn "$PWD/mu-silicium.patch"'
-          replacement = "sed -i 's/\\\\r$//' \"$MU/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c\" \"$MU/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf\"\\n" + 'git -C $MU apply --whitespace=nowarn "$PWD/mu-silicium.patch"'
+          replacement = "sed -i 's/\\r$//' \"$MU/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c\" \"$MU/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManagerLib.inf\"\n" + 'git -C $MU apply --whitespace=nowarn "$PWD/mu-silicium.patch"'
           if needle not in s:
               raise SystemExit("Expected Mu-Silicium patch command not found")
           p.write_text(s.replace(needle, replacement))
