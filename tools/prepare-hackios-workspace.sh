@@ -65,6 +65,30 @@ cp -a "$TMP/core/prebuilt/userland" "$DEST/prebuilt/userland"
 # --ignore-existing is intentional: OnePlus-specific versions always win.
 rsync -a --ignore-existing "$TMP/core/tools/" "$DEST/tools/"
 
+# The upstream build script applies XNU before creating its SDK overlay. However,
+# xnu/apply.sh calls hfs-stage.sh, which copies TargetConditionals.h from that
+# overlay. Bootstrap stage 1 first, then apply XNU, then build stage-2 libraries.
+python3 - "$DEST/common/build.sh" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+old = "\t\t[ -d xnu-src ] || xnu/apply.sh\n\t\t[ -x xnu-deps/host/bin/ld64 ] || xnu-deps/setup.sh\n"
+new = (
+    "\t\tif [ ! -x xnu-deps/host/bin/ld64 ] || "
+    "[ ! -f xnu-deps/sdk/iPhoneOS16.5.xnu.sdk/usr/include/TargetConditionals.h ]; then\n"
+    "\t\t\txnu-deps/setup.sh --stage1 || die \"XNU dependency stage 1 failed\"\n"
+    "\t\tfi\n"
+    "\t\t[ -d xnu-src ] || xnu/apply.sh || die \"XNU source apply failed\"\n"
+    "\t\txnu-deps/setup.sh --stage2 || die \"XNU dependency stage 2 failed\"\n"
+)
+if text.count(old) != 1:
+    raise SystemExit("expected the exact upstream XNU build-order block once")
+path.write_text(text.replace(old, new, 1))
+print("XNU bootstrap order corrected: dependency stage 1 -> apply XNU -> dependency stage 2.")
+PY
+
 # The pinned public OnePlus source has one malformed unified-diff hunk header
 # in xnu/hackios.patch (bsd/conf/files): 6 old lines, 57 new lines, but it
 # declares 55 new lines. Correct only that metadata in this temporary workspace;
@@ -130,6 +154,18 @@ grep -q 'xnu-8796.121.2' "$DEST/xnu-env.sh" || die "XNU 8796.121.2 is not select
 grep -q '20F66__iPhone10,3_6' "$DEST/userland/build.sh" || die "userland build is not pinned to 20F66"
 grep -q 'DARWIN=../sysimage' "$DEST/userland/build.sh" || die "userland image path is not the expected sysimage layout"
 grep -q 'ios165/rootfs' "$DEST/common/build.sh" || die "OnePlus common build path changed; review the compatibility alias"
+
+python3 - "$DEST/common/build.sh" <<'PY'
+from pathlib import Path
+import sys
+
+text = Path(sys.argv[1]).read_text()
+stage1 = text.find("xnu-deps/setup.sh --stage1")
+apply = text.find("xnu/apply.sh")
+stage2 = text.find("xnu-deps/setup.sh --stage2")
+if min(stage1, apply, stage2) < 0 or not stage1 < apply < stage2:
+    raise SystemExit("XNU build bootstrap order is not stage1 -> apply -> stage2")
+PY
 
 bash -n "$DEST/common/build.sh"
 bash -n "$DEST/common/run.sh"
