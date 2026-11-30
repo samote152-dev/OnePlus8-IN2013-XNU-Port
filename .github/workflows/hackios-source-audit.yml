@@ -1,0 +1,33 @@
+name: HackiOS source assembly audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  assemble:
+    name: Assemble pinned OnePlus 8 + iOS 16.5 sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out this staging branch
+        uses: actions/checkout@v4
+
+      - name: Install rsync
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rsync
+
+      - name: Assemble and statically verify the workspace
+        run: |
+          bash tools/prepare-hackios-workspace.sh "$RUNNER_TEMP/hackios-instantnoodle"
+
+      - name: Record exact source revisions
+        run: |
+          git -C "$RUNNER_TEMP/hackios-instantnoodle" rev-parse HEAD
+          git -C "$RUNNER_TEMP/hackios-instantnoodle" status --short --branch
+          test -f "$RUNNER_TEMP/hackios-instantnoodle/userland/build.sh"
+          test -f "$RUNNER_TEMP/hackios-instantnoodle/sysimage/unpack.sh"
+          test -f "$RUNNER_TEMP/hackios-instantnoodle/tools/apfs/mkapfs.py"
