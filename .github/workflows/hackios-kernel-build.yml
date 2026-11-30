@@ -23,7 +23,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             autoconf automake bison build-essential clang curl fakeroot \
-            flex git libtinfo6 libxml2-dev lld m4 make perl python3 rsync \
+            flex git libtinfo6 libxml2-dev lld m4 make perl python3 rsync uuid-dev \
             tar unzip xz-utils zip
 
       - name: Assemble pinned OnePlus and iOS 16.5 sources
