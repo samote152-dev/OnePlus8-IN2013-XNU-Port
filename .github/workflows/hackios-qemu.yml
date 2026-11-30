@@ -1,0 +1,215 @@
+name: HackiOS iOS 16.5 — QEMU integration
+
+on:
+  push:
+    branches:
+      - hackios-instantnoodle-ios165
+    paths:
+      - ".github/workflows/hackios-qemu.yml"
+      - "HACKIOS-BASE.md"
+      - "HACKIOS-SOURCES.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hackios-ios165-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  qemu-integration:
+    name: Build iOS 16.5 images and boot in QEMU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      DEVICE_REPOSITORY: https://github.com/dekefake/hackios-op8pro
+      DEVICE_REF: instantnoodlep
+      DEVICE_COMMIT: 37f3812923fa29e1fe470f15a6abc0fe1bfdbc03
+      IOS16_USERLAND_REPOSITORY: https://github.com/oosexgang/hakios-xnu-kernel
+      IOS16_USERLAND_REF: legacy-hackios
+      IOS16_USERLAND_COMMIT: 88513176b1e96ecf0b764cd62c6f4e6ac71345e3
+
+    steps:
+      - name: Checkout integration record
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Install QEMU and iOS image tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            7zip build-essential git curl python3 \
+            qemu-system-arm qemu-efi-aarch64 \
+            lz4 xz-utils perl
+          if ! command -v 7z >/dev/null 2>&1; then
+            command -v 7zz >/dev/null
+            sudo ln -s "$(command -v 7zz)" /usr/local/bin/7z
+          fi
+          7z 2>&1 | head -n 3
+          7z 2>&1 | grep -Eq '7-Zip.*(23|24|25|26)\.' || {
+            echo "7-Zip 23 or newer is required to read the iOS APFS images" >&2
+            exit 1
+          }
+          command -v qemu-system-aarch64
+          test -s /usr/share/AAVMF/AAVMF_CODE.fd
+          test -s /usr/share/AAVMF/AAVMF_VARS.fd
+          {
+            echo "QEMU_EFI=/usr/share/AAVMF/AAVMF_CODE.fd"
+            echo "QEMU_VARS=/usr/share/AAVMF/AAVMF_VARS.fd"
+          } >> "$GITHUB_ENV"
+
+      - name: Fetch exact upstream source revisions
+        run: |
+          set -euo pipefail
+          DEVICE_DIR="$RUNNER_TEMP/hackios-device"
+          LEGACY_DIR="$RUNNER_TEMP/hackios-ios16-userland"
+
+          git clone --quiet --depth 1 --branch "$DEVICE_REF" "$DEVICE_REPOSITORY" "$DEVICE_DIR"
+          git clone --quiet --depth 1 --branch "$IOS16_USERLAND_REF" "$IOS16_USERLAND_REPOSITORY" "$LEGACY_DIR"
+
+          test "$(git -C "$DEVICE_DIR" rev-parse HEAD)" = "$DEVICE_COMMIT"
+          test "$(git -C "$LEGACY_DIR" rev-parse HEAD)" = "$IOS16_USERLAND_COMMIT"
+
+          {
+            echo "device_repository=$DEVICE_REPOSITORY"
+            echo "device_ref=$DEVICE_REF"
+            echo "device_commit=$(git -C "$DEVICE_DIR" rev-parse HEAD)"
+            echo "ios16_userland_repository=$IOS16_USERLAND_REPOSITORY"
+            echo "ios16_userland_ref=$IOS16_USERLAND_REF"
+            echo "ios16_userland_commit=$(git -C "$LEGACY_DIR" rev-parse HEAD)"
+            echo "integration_commit=$GITHUB_SHA"
+          } | tee sources-used.txt
+
+          # The newer OnePlus 8 branch contains the current kernel, loader, UEFI and
+          # instantnoodle board profile. The legacy tree supplies only the iOS 16.5
+          # userland, IPSW extraction and APFS image tooling that the branch's old
+          # companion-repository URL no longer provides.
+          test ! -e "$DEVICE_DIR/userland"
+          test ! -e "$DEVICE_DIR/sysimage"
+          test ! -e "$DEVICE_DIR/tools/apfs"
+          cp -a "$LEGACY_DIR/userland" "$DEVICE_DIR/"
+          cp -a "$LEGACY_DIR/sysimage" "$DEVICE_DIR/"
+          mkdir -p "$DEVICE_DIR/prebuilt"
+          cp -a "$LEGACY_DIR/prebuilt/userland" "$DEVICE_DIR/prebuilt/"
+          mkdir -p "$DEVICE_DIR/tools"
+          cp -a "$LEGACY_DIR/tools/apfs" "$DEVICE_DIR/tools/"
+          cp "$LEGACY_DIR/tools/font_trim.py" "$DEVICE_DIR/tools/font_trim.py"
+
+          # common/build.sh checks ios165/rootfs; the legacy userland scripts read
+          # sysimage/ directly. This is an ephemeral workspace-only compatibility link.
+          ln -s sysimage "$DEVICE_DIR/ios165"
+
+          for file in \
+            common/devices/qemu-virt.conf \
+            common/devices/instantnoodle.conf \
+            common/build.sh common/run.sh \
+            qemu/run-ios.sh qemu/run.sh \
+            userland/build.sh sysimage/fetch.sh \
+            tools/apfs/mkapfs.py tools/font_trim.py \
+            prebuilt/userland/init prebuilt/mach.development.bcm2837 \
+            prebuilt/loader.efi; do
+            test -s "$DEVICE_DIR/$file" || {
+              echo "Missing integration input: $file" >&2
+              exit 1
+            }
+          done
+
+          echo "HACKIOS_DEVICE_DIR=$DEVICE_DIR" >> "$GITHUB_ENV"
+
+      - name: Validate copied scripts and APFS host code
+        working-directory: ${{ env.HACKIOS_DEVICE_DIR }}
+        run: |
+          set -euo pipefail
+          bash -n common/build.sh common/run.sh qemu/run-ios.sh qemu/run.sh sysimage/fetch.sh
+          python3 -m py_compile \
+            userland/build.sh 2>/dev/null || true
+          bash tools/apfs/run-tests.sh | tee "$GITHUB_WORKSPACE/apfs-host-tests.log"
+
+      - name: Fetch official iOS 16.5 system components
+        working-directory: ${{ env.HACKIOS_DEVICE_DIR }}/sysimage
+        timeout-minutes: 35
+        run: |
+          set -euo pipefail
+          bash fetch.sh 2>&1 | tee "$GITHUB_WORKSPACE/ios16-fetch.log"
+          test -d rootfs
+          test -d cryptex
+          test -d cryptex-app
+          test -d 20F66__iPhone10,3_6
+          test -s system.manifest
+
+      - name: Build QEMU system images
+        working-directory: ${{ env.HACKIOS_DEVICE_DIR }}
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          PREBUILT=1 OSLOG=all common/build.sh qemu-virt 2>&1 | tee "$GITHUB_WORKSPACE/build-qemu.log"
+          test -s userland/root.apfs
+          test -s userland/system.apfs
+          {
+            echo "root_image_bytes=$(stat -c %s userland/root.apfs)"
+            echo "system_image_bytes=$(stat -c %s userland/system.apfs)"
+          } | tee -a "$GITHUB_WORKSPACE/build-summary.txt"
+
+      - name: Run one full iOS 16.5 QEMU session
+        working-directory: ${{ env.HACKIOS_DEVICE_DIR }}
+        timeout-minutes: 30
+        env:
+          DISPLAY_KIND: none
+          QEMU_SMP: "4"
+          QEMU_RAM_GB: "7"
+          CMDLINE: cpus=4
+        run: |
+          set -euo pipefail
+          set +e
+          common/run.sh qemu-virt 1200 2>&1 | tee "$GITHUB_WORKSPACE/qemu-session.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "qemu_exit_code=$rc" | tee -a "$GITHUB_WORKSPACE/build-summary.txt"
+          if [ "$rc" -ne 0 ]; then
+            echo "QEMU did not complete its timed boot/return cleanly (exit $rc)" >&2
+            exit 1
+          fi
+          if ! grep -Eqi 'Successfully spawned.*SpringBoard|com\.apple\.SpringBoard' "$GITHUB_WORKSPACE/qemu-session.log"; then
+            echo "No explicit SpringBoard launch marker was found in the QEMU log" >&2
+            exit 1
+          fi
+          if grep -Eqi 'Kernel panic|panic\(cpu|usertrap:|userabort:' "$GITHUB_WORKSPACE/qemu-session.log"; then
+            echo "A panic or user-space trap marker was found in the QEMU log" >&2
+            exit 1
+          fi
+          echo "qemu_springboard_marker=PASS" | tee -a "$GITHUB_WORKSPACE/build-summary.txt"
+
+      - name: Build the OnePlus 8 RAM-boot image (no flash)
+        working-directory: ${{ env.HACKIOS_DEVICE_DIR }}
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          # The first candidate deliberately omits phone-vendor firmware and Mesa/GPU.
+          # This lets us validate the UEFI/loader payload without publishing or flashing
+          # any vendor binaries. It is not yet the final hardware feature configuration.
+          PREBUILT=1 OSLOG=all common/build.sh instantnoodle GL= 2>&1 | tee "$GITHUB_WORKSPACE/build-instantnoodle.log"
+          test -s out/instantnoodle-boot.img
+          file out/instantnoodle-boot.img | tee "$GITHUB_WORKSPACE/phone-boot-image-type.txt"
+          sha256sum out/instantnoodle-boot.img | tee "$GITHUB_WORKSPACE/phone-boot-image.sha256"
+          echo "phone_ram_boot_image=BUILT_NOT_FLASHED" | tee -a "$GITHUB_WORKSPACE/build-summary.txt"
+
+      - name: Upload text logs and checksums only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hackios-ios165-qemu-validation
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            sources-used.txt
+            apfs-host-tests.log
+            ios16-fetch.log
+            build-qemu.log
+            qemu-session.log
+            build-instantnoodle.log
+            build-summary.txt
+            phone-boot-image-type.txt
+            phone-boot-image.sha256
