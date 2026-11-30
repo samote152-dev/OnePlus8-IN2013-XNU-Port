@@ -1,0 +1,17 @@
+# Reproducible source pins for the OnePlus 8 IN2013 / iOS 16.5 integration.
+# Do not replace these refs with moving branch names in build automation.
+
+DEVICE_REPOSITORY=https://github.com/dekefake/hackios-op8pro
+DEVICE_REF=instantnoodlep
+DEVICE_COMMIT=37f3812923fa29e1fe470f15a6abc0fe1bfdbc03
+
+IOS16_USERLAND_REPOSITORY=https://github.com/oosexgang/hakios-xnu-kernel
+IOS16_USERLAND_REF=legacy-hackios
+IOS16_USERLAND_COMMIT=88513176b1e96ecf0b764cd62c6f4e6ac71345e3
+
+IOS_VERSION=16.5
+IOS_BUILD=20F66
+XNU_VERSION=xnu-8796.121.2
+XNU_DARWIN=22.5.0
+DEVICE_CODENAME=instantnoodle
+TARGET_MODEL=IN2013
