@@ -257,6 +257,9 @@ jobs:
           }
           sha256sum "$FD" "$DTB" | tee "$GITHUB_WORKSPACE/uefi-checksums.txt"
           echo "oneplus8_uefi=BUILT_AND_SIZE_VALIDATED" | tee -a "$GITHUB_WORKSPACE/build-summary.txt"
+          mkdir -p "$GITHUB_WORKSPACE/device-output"
+          cp "$FD" "$GITHUB_WORKSPACE/device-output/SILICIUM_UEFI.fd"
+          cp "$DTB" "$GITHUB_WORKSPACE/device-output/instantnoodle.dtb"
 
       - name: Build the OnePlus 8 RAM-boot image (no flash)
         working-directory: ${{ env.HACKIOS_DEVICE_DIR }}
@@ -271,8 +274,9 @@ jobs:
           file out/instantnoodle-boot.img | tee "$GITHUB_WORKSPACE/phone-boot-image-type.txt"
           sha256sum out/instantnoodle-boot.img | tee "$GITHUB_WORKSPACE/phone-boot-image.sha256"
           echo "phone_ram_boot_image=BUILT_NOT_FLASHED" | tee -a "$GITHUB_WORKSPACE/build-summary.txt"
+          cp out/instantnoodle-boot.img "$GITHUB_WORKSPACE/device-output/instantnoodle-boot.img"
 
-      - name: Upload text logs and checksums only
+      - name: Upload validation logs and RAM-boot build outputs
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -292,3 +296,4 @@ jobs:
             build-summary.txt
             phone-boot-image-type.txt
             phone-boot-image.sha256
+            device-output/
